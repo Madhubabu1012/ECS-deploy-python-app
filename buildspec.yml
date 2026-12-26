@@ -1,25 +1,47 @@
 version: 0.2
+
 phases:
   pre_build:
     commands:
-      - echo "Logging in to Amazon ECR"
-      - AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-      - AWS_REGION=${AWS_DEFAULT_REGION:-ap-southeast-2}
-      - REPOSITORY_NAME=${REPOSITORY_NAME:-ecr-springboot}
-      - CONTAINER_NAME=${CONTAINER_NAME:-spring-demo-ecr}
-      - REPOSITORY_URI=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$REPOSITORY_NAME
-      - IMAGE_TAG=$(echo "$CODEBUILD_RESOLVED_SOURCE_VERSION" | cut -c 1-12)
-      - if [ -z "$IMAGE_TAG" ]; then IMAGE_TAG="build-$(date +%s)"; fi
-      - aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+      - echo "Logging in to Amazon ECR..."
+      - aws --version
+
+      # Login to Amazon ECR
+      - aws ecr get-login-password --region ap-southeast-2 | docker login --username AWS --password-stdin 820381491374.dkr.ecr.ap-southeast-2.amazonaws.com
+
+      # Your existing ECR repository URI
+      - REPOSITORY_URI=820381491374.dkr.ecr.ap-southeast-2.amazonaws.com/ecr-python-app
+
+      # Generate image tag
+      - IMAGE_TAG=build-$(echo $CODEBUILD_BUILD_ID | awk -F":" '{print $2}')
+
   build:
     commands:
-      - echo "Building Python application image"
-      - docker build -t "$REPOSITORY_URI:$IMAGE_TAG" .
+      - echo "Build started on $(date)"
+      - echo "Building Python Docker image..."
+
+      # Build Docker image from Python application
+      - docker build -t $REPOSITORY_URI:latest .
+
+      # Tag Docker image
+      - docker tag $REPOSITORY_URI:latest $REPOSITORY_URI:$IMAGE_TAG
+
   post_build:
     commands:
-      - docker push "$REPOSITORY_URI:$IMAGE_TAG"
-      - printf '[{"name":"%s","imageUri":"%s"}]' "$CONTAINER_NAME" "$REPOSITORY_URI:$IMAGE_TAG" > imagedefinitions.json
+      - echo "Build completed on $(date)"
+      - echo "Pushing Docker image to Amazon ECR..."
+
+      # Push Docker images
+      - docker push $REPOSITORY_URI:latest
+      - docker push $REPOSITORY_URI:$IMAGE_TAG
+
+      # Generate ECS deployment artifact
+      - echo "Writing image definitions file..."
+      - DOCKER_CONTAINER_NAME=spring-demo-ecr
+      - printf '[{"name":"%s","imageUri":"%s"}]' "$DOCKER_CONTAINER_NAME" "$REPOSITORY_URI:$IMAGE_TAG" > imagedefinitions.json
+
       - cat imagedefinitions.json
+
 artifacts:
   files:
     - imagedefinitions.json
